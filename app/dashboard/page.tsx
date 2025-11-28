@@ -60,6 +60,7 @@ import {
 import { ActivityLogger } from "@/components/activities/activity-logger";
 import { useSession } from "@/lib/contexts/session-context";
 import { getAllChatSessions } from "@/lib/api/chat";
+import { useOnboardingTour, OnboardingTourTrigger } from "@/components/onboarding-tour";
 
 // Add this type definition
 type ActivityLevel = "none" | "low" | "medium" | "high";
@@ -117,9 +118,9 @@ const calculateDailyStats = (activities: Activity[]): DailyStats => {
   const averageMood =
     moodEntries.length > 0
       ? Math.round(
-          moodEntries.reduce((acc, curr) => acc + (curr.moodScore || 0), 0) /
-            moodEntries.length
-        )
+        moodEntries.reduce((acc, curr) => acc + (curr.moodScore || 0), 0) /
+        moodEntries.length
+      )
       : null;
 
   // Count therapy sessions (all sessions ever)
@@ -269,6 +270,9 @@ export default function Dashboard() {
   const router = useRouter();
   const { user } = useSession();
 
+  // Initialize onboarding tour
+  useOnboardingTour();
+
   // Rename the state variable
   const [insights, setInsights] = useState<
     {
@@ -294,6 +298,20 @@ export default function Dashboard() {
     totalActivities: 0,
     lastUpdated: new Date(),
   });
+
+  const [userPracticeStats, setUserPracticeStats] = useState({
+    streak: 0,
+    totalXP: 0,
+    level: 1,
+    todayCompletions: 0,
+  });
+
+  const [aiInsights, setAiInsights] = useState<Array<{
+    title: string;
+    description: string;
+    type: "positive" | "neutral" | "suggestion";
+    priority: "high" | "medium" | "low";
+  }>>([]);
 
   // Add this function to transform activities into day activity format
   const transformActivitiesToDayActivity = (
@@ -338,18 +356,9 @@ export default function Dashboard() {
   // Load activities from API instead of static data
   const loadActivities = useCallback(async () => {
     try {
-      const token = localStorage.getItem("token");
-      if (!token) {
-        console.warn("No authentication token found, using static data");
-        const userActivities = await getUserActivities("default-user");
-        setActivities(userActivities);
-        setActivityHistory(transformActivitiesToDayActivity(userActivities));
-        return;
-      }
-
       const response = await fetch("/api/activity", {
         headers: {
-          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
         },
       });
 
@@ -399,25 +408,16 @@ export default function Dashboard() {
   // Add function to fetch daily stats
   const fetchDailyStats = useCallback(async () => {
     try {
-      const token = localStorage.getItem("token");
-      if (!token) {
-        console.warn("No authentication token found, using current activities");
-        if (activities.length > 0) {
-          setDailyStats(calculateDailyStats(activities));
-        }
-        return;
-      }
-
       // Fetch today's activities
       const activitiesResponse = await fetch("/api/activities/today", {
         headers: {
-          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
         },
       });
 
       if (activitiesResponse.ok) {
         const todaysActivities = await activitiesResponse.json();
-        
+
         // Calculate mood score from activities
         const moodEntries = todaysActivities.filter(
           (a: Activity) => a.type === "mood" && a.moodScore !== null
@@ -425,11 +425,11 @@ export default function Dashboard() {
         const averageMood =
           moodEntries.length > 0
             ? Math.round(
-                moodEntries.reduce(
-                  (acc: number, curr: Activity) => acc + (curr.moodScore || 0),
-                  0
-                ) / moodEntries.length
-              )
+              moodEntries.reduce(
+                (acc: number, curr: Activity) => acc + (curr.moodScore || 0),
+                0
+              ) / moodEntries.length
+            )
             : null;
 
         // Count therapy sessions from activities
@@ -503,7 +503,56 @@ export default function Dashboard() {
   // Load activities on mount
   useEffect(() => {
     loadActivities();
+    fetchUserStats();
+    fetchAIInsights();
   }, [loadActivities]);
+
+  // Fetch user practice stats
+  const fetchUserStats = async () => {
+    try {
+      const response = await fetch("/api/user/stats");
+      if (response.ok) {
+        const data = await response.json();
+        setUserPracticeStats({
+          streak: data.streak || 0,
+          totalXP: data.totalXP || 0,
+          level: data.level || 1,
+          todayCompletions: data.todayCompletions || 0,
+        });
+      }
+    } catch (error) {
+      console.error("Error fetching user stats:", error);
+    }
+  };
+
+  // Fetch AI-generated insights
+  const fetchAIInsights = async () => {
+    try {
+      // Get quiz scores from localStorage
+      const quizScoresStr = localStorage.getItem("quizScores");
+      const quizScores = quizScoresStr ? JSON.parse(quizScoresStr) : null;
+
+      const response = await fetch("/api/insights", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          quizScores: quizScores ? Object.entries(quizScores).map(([category, score]) => ({
+            category,
+            score: typeof score === 'number' ? score : 0,
+          })) : null,
+          activities: activities.slice(0, 10),
+          practiceCompletions: userPracticeStats,
+        }),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        setAiInsights(data.insights || []);
+      }
+    } catch (error) {
+      console.error("Error fetching AI insights:", error);
+    }
+  };
 
   // Add these action handlers
   const handleStartTherapy = () => {
@@ -513,49 +562,38 @@ export default function Dashboard() {
   const handleMoodSubmit = async (data: { moodScore: number }) => {
     setIsSavingMood(true);
     try {
-      const token = localStorage.getItem("token");
-      
-      if (token) {
-        // Use API endpoint for mood tracking
-        const response = await fetch("/api/mood", {
+      // Use API endpoint for mood tracking
+      const response = await fetch("/api/mood", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ score: data.moodScore }),
+      });
+
+      if (response.ok) {
+        // Also log as activity for dashboard tracking
+        await fetch("/api/activity", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({ score: data.moodScore }),
+          body: JSON.stringify({
+            type: "mood",
+            name: "Mood Check-in",
+            description: `Mood score: ${data.moodScore}`,
+            duration: 0,
+            moodScore: data.moodScore, // Add moodScore to activity
+          }),
         });
-
-        if (response.ok) {
-          // Also log as activity for dashboard tracking
-          await fetch("/api/activity", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-              type: "mood",
-              name: "Mood Check-in",
-              description: `Mood score: ${data.moodScore}`,
-              duration: 0,
-            }),
-          });
-        } else {
-          throw new Error("Failed to save mood");
-        }
       } else {
-        // Fallback to static data
-        await saveMoodData({
-          userId: "default-user",
-          mood: data.moodScore,
-          note: "",
-        });
+        throw new Error("Failed to save mood");
       }
-      
+
       setShowMoodModal(false);
-      // Refresh activities to show updated mood data
-      loadActivities();
+      // Refresh activities and stats to show updated mood data
+      await loadActivities();
+      await fetchDailyStats();
     } catch (error) {
       console.error("Error saving mood:", error);
     } finally {
@@ -599,6 +637,7 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen bg-background">
+      <OnboardingTourTrigger />
       <Container className="pt-20 pb-8 space-y-6">
         {/* Header Section */}
         <div className="flex justify-between items-center">
@@ -619,15 +658,13 @@ export default function Dashboard() {
             </p>
           </motion.div>
           <div className="flex items-center gap-4">
-            <Button variant="outline" size="icon">
-              <Bell className="h-5 w-5" />
-            </Button>
           </div>
         </div>
 
         {/* Main Grid Layout */}
         <div className="space-y-6">
           {/* Top Cards Grid */}
+
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {/* Quick Actions Card */}
             <Card className="border-primary/10 relative overflow-hidden group">
@@ -655,6 +692,7 @@ export default function Dashboard() {
                         "transition-all duration-200 group-hover:translate-y-[-2px]"
                       )}
                       onClick={handleStartTherapy}
+                      data-tour="therapy"
                     >
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center">
@@ -678,11 +716,54 @@ export default function Dashboard() {
                       <Button
                         variant="outline"
                         className={cn(
+                          "flex flex-col h-[120px] px-4 py-3 group/quiz hover:border-primary/50",
+                          "justify-center items-center text-center",
+                          "transition-all duration-200 group-hover:translate-y-[-2px]"
+                        )}
+                        onClick={() => router.push("/quiz")}
+                        data-tour="wellness-quiz"
+                      >
+                        <div className="w-10 h-10 rounded-full bg-purple-500/10 flex items-center justify-center mb-2">
+                          <Brain className="w-5 h-5 text-purple-500" />
+                        </div>
+                        <div>
+                          <div className="font-medium text-sm">Wellness Quiz</div>
+                          <div className="text-xs text-muted-foreground mt-0.5">
+                            Daily check-in
+                          </div>
+                        </div>
+                      </Button>
+
+                      <Button
+                        variant="outline"
+                        className={cn(
+                          "flex flex-col h-[120px] px-4 py-3 group/practice hover:border-primary/50",
+                          "justify-center items-center text-center",
+                          "transition-all duration-200 group-hover:translate-y-[-2px]"
+                        )}
+                        onClick={() => router.push("/practices")}
+                        data-tour="practices"
+                      >
+                        <div className="w-10 h-10 rounded-full bg-green-500/10 flex items-center justify-center mb-2">
+                          <Sparkles className="w-5 h-5 text-green-500" />
+                        </div>
+                        <div>
+                          <div className="font-medium text-sm">Practices</div>
+                          <div className="text-xs text-muted-foreground mt-0.5">
+                            Build habits
+                          </div>
+                        </div>
+                      </Button>
+
+                      <Button
+                        variant="outline"
+                        className={cn(
                           "flex flex-col h-[120px] px-4 py-3 group/mood hover:border-primary/50",
                           "justify-center items-center text-center",
                           "transition-all duration-200 group-hover:translate-y-[-2px]"
                         )}
                         onClick={() => setShowMoodModal(true)}
+                        data-tour="mood-tracker"
                       >
                         <div className="w-10 h-10 rounded-full bg-rose-500/10 flex items-center justify-center mb-2">
                           <Heart className="w-5 h-5 text-rose-500" />
@@ -719,6 +800,8 @@ export default function Dashboard() {
                 </div>
               </CardContent>
             </Card>
+
+
 
             {/* Today's Overview Card */}
             <Card className="border-primary/10">
@@ -781,26 +864,35 @@ export default function Dashboard() {
               </CardHeader>
               <CardContent>
                 <div className="space-y-4">
-                  {insights.length > 0 ? (
-                    insights.map((insight, index) => (
+                  {aiInsights.length > 0 ? (
+                    aiInsights.map((insight, index) => (
                       <div
                         key={index}
                         className={cn(
                           "p-4 rounded-lg space-y-2 transition-all hover:scale-[1.02]",
-                          insight.priority === "high"
-                            ? "bg-primary/10"
-                            : insight.priority === "medium"
-                            ? "bg-primary/5"
-                            : "bg-muted"
+                          insight.type === "positive"
+                            ? "bg-green-500/10 border border-green-500/20"
+                            : insight.type === "suggestion"
+                              ? "bg-primary/10 border border-primary/20"
+                              : "bg-muted border border-border"
                         )}
                       >
-                        <div className="flex items-center gap-2">
-                          <insight.icon className="w-5 h-5 text-primary" />
-                          <p className="font-medium">{insight.title}</p>
+                        <div className="flex items-start gap-2">
+                          <div className={cn(
+                            "w-8 h-8 rounded-full flex items-center justify-center shrink-0",
+                            insight.type === "positive" ? "bg-green-500/20" :
+                              insight.type === "suggestion" ? "bg-primary/20" : "bg-muted"
+                          )}>
+                            {insight.type === "positive" ? "✨" :
+                              insight.type === "suggestion" ? "💡" : "📊"}
+                          </div>
+                          <div className="flex-1">
+                            <p className="font-semibold text-sm">{insight.title}</p>
+                            <p className="text-sm text-muted-foreground mt-1">
+                              {insight.description}
+                            </p>
+                          </div>
                         </div>
-                        <p className="text-sm text-muted-foreground">
-                          {insight.description}
-                        </p>
                       </div>
                     ))
                   ) : (
@@ -837,7 +929,13 @@ export default function Dashboard() {
               Move the slider to track your current mood
             </DialogDescription>
           </DialogHeader>
-          <MoodForm onSuccess={() => setShowMoodModal(false)} />
+          <MoodForm
+            onSuccess={() => {
+              setShowMoodModal(false);
+              fetchUserStats();
+              fetchAIInsights();
+            }}
+          />
         </DialogContent>
       </Dialog>
 

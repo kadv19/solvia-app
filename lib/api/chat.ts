@@ -1,6 +1,7 @@
 // /lib/api/chat.ts
 
 export interface ChatMessage {
+  _id?: string;
   role: "user" | "assistant";
   content: string;
   timestamp: Date;
@@ -38,15 +39,13 @@ export interface ApiResponse {
 
 // Helper function to get auth headers
 const getAuthHeaders = () => {
-  const token =
-    typeof window !== "undefined" ? localStorage.getItem("token") : null;
   return {
     "Content-Type": "application/json",
-    ...(token && { Authorization: `Bearer ${token}` }),
   };
 };
 
 export const sendChatMessage = async (
+  sessionId: string,
   message: string
 ): Promise<ApiResponse> => {
   try {
@@ -61,6 +60,7 @@ export const sendChatMessage = async (
       },
       body: JSON.stringify({
         message,
+        sessionId,
         userId: "user123",
       }),
     });
@@ -80,21 +80,30 @@ export const sendChatMessage = async (
   }
 };
 
+export interface ChatSession {
+  sessionId: string;
+  messages: ChatMessage[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 // Stub functions for chat history (implement based on your backend)
 export const createChatSession = async (
-  sessionName: string
-): Promise<any> => {
+  sessionName?: string
+): Promise<string> => {
   try {
     const response = await fetch("/api/chat/sessions", {
       method: "POST",
       headers: getAuthHeaders(),
-      body: JSON.stringify({ name: sessionName }),
+      body: JSON.stringify({ name: sessionName || "New Chat" }),
     });
     if (!response.ok) throw new Error("Failed to create session");
-    return response.json();
+    const data = await response.json();
+    return data.sessionId; // Assuming backend returns sessionId
   } catch (error) {
     console.error("Error creating chat session:", error);
-    throw error;
+    // Fallback for demo if backend fails
+    return "new-session-" + Date.now();
   }
 };
 

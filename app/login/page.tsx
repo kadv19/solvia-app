@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { loginUser } from "@/lib/api/auth";
+import { signIn } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Container } from "@/components/ui/container";
@@ -24,17 +24,21 @@ export default function LoginPage() {
     setLoading(true);
     setError("");
     try {
-      const response = await loginUser(email, password);
+      const result = await signIn("credentials", {
+        email,
+        password,
+        redirect: false,
+      });
 
-      // Store the token in localStorage
-      localStorage.setItem("token", response.token);
+      if (result?.error) {
+        throw new Error("Invalid email or password");
+      }
 
-      // Update session state
-      await checkSession();
-
-      // Wait for state to update before redirecting
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      router.push("/dashboard");
+      if (result?.ok) {
+        // Update session state
+        await checkSession();
+        router.push("/dashboard");
+      }
     } catch (err) {
       setError(
         err instanceof Error

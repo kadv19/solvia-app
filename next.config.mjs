@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  output: 'standalone',
   eslint: {
     ignoreDuringBuilds: true,
   },
@@ -34,6 +35,8 @@ const nextConfig = {
       ...config.resolve.alias,
       sharp$: false,
       canvas$: false,
+      fs: false,
+      encoding: false,
     };
 
     return config;

@@ -30,8 +30,11 @@ import {
 } from "@/components/ui/dialog";
 import React from "react";
 import { Ripple } from "@/components/ui/ripple";
+import { useRouter } from "next/navigation";
 
 export default function Home() {
+  const router = useRouter();
+
   const emotions = [
     { value: 0, label: "😔 Down", color: "from-blue-500/50" },
     { value: 25, label: "😊 Content", color: "from-green-500/50" },
@@ -165,11 +168,10 @@ export default function Home() {
                 {emotions.map((em) => (
                   <div
                     key={em.value}
-                    className={`transition-all duration-500 ease-out cursor-pointer hover:scale-105 ${
-                      Math.abs(emotion - em.value) < 15
-                        ? "opacity-100 scale-110 transform-gpu"
-                        : "opacity-50 scale-100"
-                    }`}
+                    className={`transition-all duration-500 ease-out cursor-pointer hover:scale-105 ${Math.abs(emotion - em.value) < 15
+                      ? "opacity-100 scale-110 transform-gpu"
+                      : "opacity-50 scale-100"
+                      }`}
                     onClick={() => setEmotion(em.value)}
                   >
                     <div className="text-2xl transform-gpu">
@@ -323,9 +325,8 @@ export default function Home() {
               {welcomeSteps.map((_, index) => (
                 <div
                   key={index}
-                  className={`w-2 h-2 rounded-full transition-all duration-300 ${
-                    index === currentStep ? "bg-primary w-4" : "bg-primary/20"
-                  }`}
+                  className={`w-2 h-2 rounded-full transition-all duration-300 ${index === currentStep ? "bg-primary w-4" : "bg-primary/20"
+                    }`}
                 />
               ))}
             </div>
@@ -336,7 +337,7 @@ export default function Home() {
                 } else {
                   setShowDialog(false);
                   setCurrentStep(0);
-                  // Here you would navigate to the chat interface
+                  router.push("/dashboard");
                 }
               }}
               className="relative group px-6"

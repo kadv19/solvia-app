@@ -1,35 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
-  const API_URL =
-    process.env.BACKEND_API_URL ||
-    "http://localhost:3001";
-  const token = req.headers.get("Authorization");
+  const session = await getServerSession(authOptions);
 
-  if (!token) {
-    return NextResponse.json({ message: "No token provided" }, { status: 401 });
+  if (!session || !session.user) {
+    return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
 
-  try {
-    const res = await fetch(`${API_URL}/auth/me`, {
-      headers: {
-        Authorization: token,
-      },
-    });
-
-    if (!res.ok) {
-      return NextResponse.json(
-        { message: "Failed to fetch user data" },
-        { status: res.status }
-      );
-    }
-
-    const data = await res.json();
-    return NextResponse.json(data);
-  } catch (error) {
-    return NextResponse.json(
-      { message: "Server error", error },
-      { status: 500 }
-    );
-  }
+  return NextResponse.json({
+    user: session.user,
+    // Add any other profile fields if needed, but session.user has the basics
+  });
 }

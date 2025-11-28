@@ -1,13 +1,14 @@
 import { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
-import { JWT } from "next-auth/jwt";
+import bcrypt from "bcryptjs";
+import dbConnect from "@/lib/db";
+import User from "@/lib/models/User";
 
 declare module "next-auth" {
   interface User {
     id: string;
     email: string;
     name: string;
-    token: string;
   }
 
   interface Session {
@@ -20,7 +21,6 @@ declare module "next-auth/jwt" {
     id: string;
     email: string;
     name: string;
-    accessToken: string;
   }
 }
 
@@ -37,36 +37,28 @@ export const authOptions: NextAuthOptions = {
           return null;
         }
 
-        try {
-          const response = await fetch(
-            `${process.env.BACKEND_URL}/api/auth/login`,
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                email: credentials.email,
-                password: credentials.password,
-              }),
-            }
-          );
+        await dbConnect();
 
-          if (!response.ok) {
-            return null;
-          }
+        const user = await User.findOne({ email: credentials.email });
 
-          const data = await response.json();
-          return {
-            id: data.user._id,
-            email: data.user.email,
-            name: data.user.name,
-            token: data.token,
-          };
-        } catch (error) {
-          console.error("Auth error:", error);
+        if (!user) {
           return null;
         }
+
+        const isPasswordValid = await bcrypt.compare(
+          credentials.password,
+          user.password
+        );
+
+        if (!isPasswordValid) {
+          return null;
+        }
+
+        return {
+          id: user._id.toString(),
+          email: user.email,
+          name: user.name,
+        };
       },
     }),
   ],
@@ -76,7 +68,6 @@ export const authOptions: NextAuthOptions = {
         token.id = user.id;
         token.email = user.email;
         token.name = user.name;
-        token.accessToken = user.token;
       }
       return token;
     },
@@ -85,7 +76,6 @@ export const authOptions: NextAuthOptions = {
         session.user.id = token.id;
         session.user.email = token.email;
         session.user.name = token.name;
-        session.user.token = token.accessToken;
       }
       return session;
     },

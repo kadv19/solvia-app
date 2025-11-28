@@ -32,7 +32,7 @@ export function Header() {
       <header className="relative max-w-6xl mx-auto px-4">
         <div className="flex h-16 items-center justify-between">
           <Link
-            href="/"
+            href="/dashboard"
             className="flex items-center space-x-2 transition-opacity hover:opacity-80"
           >
             <AudioWaveform className="h-7 w-7 text-primary animate-pulse-gentle" />

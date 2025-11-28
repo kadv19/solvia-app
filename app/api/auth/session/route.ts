@@ -1,16 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
   try {
-    // For now, return a mock authenticated session
-    // In a real app, you would validate the session token and return the actual user data
+    const session = await getServerSession(authOptions);
+
+    if (!session || !session.user) {
+      return NextResponse.json({
+        isAuthenticated: false,
+        user: null,
+      });
+    }
+
     return NextResponse.json({
       isAuthenticated: true,
-      user: {
-        id: "1",
-        name: "Test User",
-        email: "test@example.com",
-      },
+      user: session.user,
     });
   } catch (error) {
     console.error("Error getting auth session:", error);

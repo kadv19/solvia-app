@@ -1,86 +1,62 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
+import dbConnect from "@/lib/db";
+import ChatSession from "@/lib/models/ChatSession";
 
-const BACKEND_API_URL =
-  process.env.BACKEND_API_URL ||
-  "http://localhost:3001";
+export async function POST(req: NextRequest) {
+  const session = await getServerSession(authOptions);
+  console.log("POST /api/chat/sessions - Session:", JSON.stringify(session, null, 2));
 
-export async function GET(req: NextRequest) {
+  if (!session || !session.user) {
+    console.log("POST /api/chat/sessions - Unauthorized");
+    return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+  }
+
   try {
-    console.log("Fetching all chat sessions...");
-    const authHeader = req.headers.get("Authorization");
+    await dbConnect();
 
-    if (!authHeader) {
-      return NextResponse.json(
-        { error: "Authorization header is required" },
-        { status: 401 }
-      );
-    }
-
-    const response = await fetch(`${BACKEND_API_URL}/chat/sessions`, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: authHeader,
-      },
+    // Create new session
+    const newSession = await ChatSession.create({
+      userId: session.user.id,
+      messages: [],
+      status: "active",
     });
 
-    if (!response.ok) {
-      const error = await response.json();
-      console.error("Failed to fetch chat sessions:", error);
-      return NextResponse.json(
-        { error: error.error || "Failed to fetch chat sessions" },
-        { status: response.status }
-      );
-    }
-
-    const data = await response.json();
-    console.log("Chat sessions fetched:", data);
-    return NextResponse.json(data);
+    return NextResponse.json({
+      sessionId: newSession._id,
+      session: newSession,
+    });
   } catch (error) {
-    console.error("Error fetching chat sessions:", error);
+    console.error("Error creating chat session:", error);
     return NextResponse.json(
-      { error: "Failed to fetch chat sessions" },
+      { error: "Internal server error" },
       { status: 500 }
     );
   }
 }
 
-export async function POST(req: NextRequest) {
+export async function GET(req: NextRequest) {
+  const session = await getServerSession(authOptions);
+  console.log("GET /api/chat/sessions - Session:", JSON.stringify(session, null, 2));
+
+  if (!session || !session.user) {
+    console.log("GET /api/chat/sessions - Unauthorized");
+    return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+  }
+
   try {
-    console.log("Creating new chat session...");
-    const authHeader = req.headers.get("Authorization");
+    await dbConnect();
 
-    if (!authHeader) {
-      return NextResponse.json(
-        { error: "Authorization header is required" },
-        { status: 401 }
-      );
-    }
+    const sessions = await ChatSession.find({ userId: session.user.id })
+      .sort({ updatedAt: -1 })
+      .limit(20);
 
-    const response = await fetch(`${BACKEND_API_URL}/chat/sessions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: authHeader,
-      },
-    });
-
-    if (!response.ok) {
-      const error = await response.json();
-      console.error("Failed to create chat session:", error);
-      return NextResponse.json(
-        { error: error.error || "Failed to create chat session" },
-        { status: response.status }
-      );
-    }
-
-    const data = await response.json();
-    console.log("Chat session created:", data);
-    return NextResponse.json(data);
+    return NextResponse.json({ sessions });
   } catch (error) {
-    console.error("Error creating chat session:", error);
+    console.error("Error fetching chat sessions:", error);
     return NextResponse.json(
-      { error: "Failed to create chat session" },
+      { error: "Internal server error" },
       { status: 500 }
     );
   }

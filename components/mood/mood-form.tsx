@@ -47,17 +47,10 @@ export function MoodForm({ onSuccess }: MoodFormProps) {
 
     try {
       setIsLoading(true);
-      const token = localStorage.getItem("token");
-      console.log(
-        "MoodForm: Token from localStorage:",
-        token ? "exists" : "not found"
-      );
-
       const response = await fetch("/api/mood", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ score: moodScore }),
       });
@@ -109,11 +102,10 @@ export function MoodForm({ onSuccess }: MoodFormProps) {
           {emotions.map((em) => (
             <div
               key={em.value}
-              className={`cursor-pointer transition-opacity ${
-                Math.abs(moodScore - em.value) < 15
+              className={`cursor-pointer transition-opacity ${Math.abs(moodScore - em.value) < 15
                   ? "opacity-100"
                   : "opacity-50"
-              }`}
+                }`}
               onClick={() => setMoodScore(em.value)}
             >
               <div className="text-2xl">{em.label}</div>

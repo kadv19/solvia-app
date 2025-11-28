@@ -1,34 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
+import dbConnect from "@/lib/db";
+import Activity from "@/lib/models/Activity";
 
 export async function GET(req: NextRequest) {
-  const API_URL =
-    process.env.BACKEND_API_URL ||
-    "http://localhost:3001";
-  const token = req.headers.get("Authorization");
+  const session = await getServerSession(authOptions);
 
-  if (!token) {
-    return NextResponse.json({ message: "No token provided" }, { status: 401 });
+  if (!session || !session.user) {
+    return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
 
   try {
-    const response = await fetch(`${API_URL}/api/activity`, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: token,
-      },
+    await dbConnect();
+    const activities = await Activity.find({ userId: session.user.id }).sort({
+      createdAt: -1,
     });
-
-    if (!response.ok) {
-      const error = await response.json();
-      return NextResponse.json(
-        { error: error.message || "Failed to fetch activities" },
-        { status: response.status }
-      );
-    }
-
-    const data = await response.json();
-    return NextResponse.json(data);
+    return NextResponse.json(activities);
   } catch (error) {
     console.error("Error fetching activities:", error);
     return NextResponse.json(
@@ -39,18 +27,15 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const API_URL =
-    process.env.BACKEND_API_URL ||
-    "http://localhost:3001";
-  const token = req.headers.get("Authorization");
+  const session = await getServerSession(authOptions);
 
-  if (!token) {
-    return NextResponse.json({ message: "No token provided" }, { status: 401 });
+  if (!session || !session.user) {
+    return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
 
   try {
     const body = await req.json();
-    const { type, name, description, duration } = body;
+    const { type, name, description, duration, moodScore } = body;
 
     if (!type || !name) {
       return NextResponse.json(
@@ -59,25 +44,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const response = await fetch(`${API_URL}/api/activity`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: token,
-      },
-      body: JSON.stringify({ type, name, description, duration }),
+    await dbConnect();
+
+    const activity = await Activity.create({
+      userId: session.user.id,
+      type,
+      name,
+      description,
+      duration,
+      moodScore,
     });
 
-    if (!response.ok) {
-      const error = await response.json();
-      return NextResponse.json(
-        { error: error.message || "Failed to log activity" },
-        { status: response.status }
-      );
-    }
-
-    const data = await response.json();
-    return NextResponse.json(data);
+    return NextResponse.json(activity);
   } catch (error) {
     console.error("Error logging activity:", error);
     return NextResponse.json(

@@ -83,3 +83,15 @@ ignition/deployments/chain-31337
 
 # Private keys
 secrete.txt
+
+# Python venv
+venv/
+.venv/
+
+# Large model files
+*.onnx
+*.pth
+*.h5
+*.pb
+public/models/
+backend/models/
